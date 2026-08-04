@@ -46,7 +46,7 @@ type Job struct {
 // writeSpec persists the job metadata (PID, btime, environment, and, once
 // available, end-of-job stats) to <dir>/spec. This is the single
 // machine-parsable record of a job's lifecycle; sysmsg is a human-readable
-// rendering for `ges job`/the TUI, not parsed back in.
+// rendering for the TUI, not parsed back in.
 func (j *Job) writeSpec() error {
 	f, err := os.Create(filepath.Join(j.Dir, "spec"))
 	if err != nil {

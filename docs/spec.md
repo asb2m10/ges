@@ -45,6 +45,8 @@ The workspace root is `~/.local/ges/`.
 │   └── <entry-name>/                # configured entry: a directory containing
 │       ├── <original-name>          #   the original symlink -> real executable
 │       └── spec                     #   entry + configuration metadata
+├── inline/                          # generated scripts backing `ges --inline`
+│   └── inline-<unix-nanoseconds>    #   "#!/bin/sh" wrapper for the given command
 └── jobs/
     └── <job-number>-<entry-name>/   # spool directory for one job
         ├── spec                     # job metadata (see §6)
@@ -177,16 +179,16 @@ job finishes, the end-of-job footer appended to it:
   code.
 
 Because the footer is appended after `header_lines` is already fixed, a
-reader can always split `sysmsg` back into its header and footer (see §7's
-`ges job` for how the unified spool view uses this to interleave the
-executable's own output between them).
+reader can always split `sysmsg` back into its header and footer (see §7.1
+for how the TUI's pager uses this to interleave the executable's own output
+between them for the unified spool view).
 
 ## 7. Commands
 
 ### `ges` (no arguments)
 - Launches the interactive TUI job browser (§7.1).
 
-### `ges submit [--use-stdout-stderr] ./<executable/script>` (or `ges submit <entry-name>`)
+### `ges submit [--use-stdout-stderr] [--entry-name <name>] ./<executable/script>` (or `ges submit <entry-name>`)
 - Registers the entry (if new) as a symlink under `~/.local/ges/entry/`.
 - Assigns the next job number from `jobcounter` (incrementing/wrapping it).
 - Creates the job spool directory `~/.local/ges/jobs/<job-number>-<entry>/`.
@@ -197,8 +199,25 @@ executable's own output between them).
     are written together to a single `stdout` file.
   - When **`--use-stdout-stderr`** is passed, `stdout` and `stderr` are written
     to **separate** files (`stdout` and `stderr`) in the spool directory.
+- **`--entry-name <name>`** overrides the registered entry name — taking
+  precedence over both the script's own `entry-name` directive (§5.1) and its
+  base file name. Only applies when registering a new entry (submitting an
+  existing entry by name ignores it). `<name>` must be non-empty and must not
+  contain `/` or be `.`/`..`.
 - Writes the `spec` file (§6).
 - **Prints the assigned job number** (6-digit hex) to the user.
+
+### `ges --inline [--use-stdout-stderr] [--entry-name <name>] "<shell command>"`
+- Writes `<shell command>` into a generated `#!/bin/sh` script under
+  `~/.local/ges/inline/`, named `inline-<unix-nanoseconds>` by default, or
+  `<name>` when **`--entry-name`** is given (same validation as `ges submit`
+  above) — giving the entry a readable name instead of the generated one.
+- Submits that script exactly as `ges submit ./<script>` would (§ above):
+  registers it as a plain-symlink entry named after the generated script,
+  assigns a job number, and spawns it detached.
+- Runs with the caller's working directory, so relative paths in the command
+  resolve as expected (e.g. `ges --inline "find . -name '*.log'"`).
+- Accepts `--use-stdout-stderr` with the same meaning as `ges submit`.
 
 ### `ges jobs`
 - Lists all jobs and their status.
@@ -206,12 +225,20 @@ executable's own output between them).
   if the job is still running**.
 - Running vs. finished is determined from the `spec` file's PID.
 
-### `ges job <job-number>`
-- Prints the job's unified spool view, in order: the `sysmsg` header (its
-  first `header_lines` lines, per `spec`), `stdout`, `stderr` (only present
-  when submitted with `--use-stdout-stderr`), then the rest of `sysmsg` —
-  the end-of-job footer. The footer is empty (nothing printed) before the
-  job finishes.
+### `ges log <job-number> [--dd <name>]`
+- Prints the **raw** contents of the job's `stdout` file, like `cat` — no
+  `sysmsg` header/footer (the TUI's pager, §7.1, shows the unified spool
+  view with the header/footer included, if that's what you want instead).
+- **`--dd <name>`** prints `<name>` from the job's spool directory instead of
+  `stdout` — e.g. an artifact the script dropped there via `$GES_SPOOL_DIR`
+  (§6), or `stderr` when the job was submitted with `--use-stdout-stderr`.
+  `<name>` must be non-empty and must not contain `/` or be `.`/`..`.
+
+### `ges tail [-f] [-n <lines>] <job-number> [--dd <name>]`
+- Prints the last `<lines>` lines (default **10**) of the job's `stdout` file
+  (or, with `--dd <name>`, the named spool file — same rules as `ges log`).
+- **`-f`** (`--follow`) keeps streaming appended output as the job runs, like
+  `tail -f`, stopping once the job has finished and no more data arrives.
 
 ### `ges kill <job-number>`
 - Stops the job if it is still running (signals the recorded PID).
@@ -240,8 +267,7 @@ Three nested screens, built on `charmbracelet/bubbletea` + `bubbles` +
    footer; `-` if the job hasn't finished yet).
    - `Enter` — drill into that job's spooled files (screen 2).
    - `s` — open the pager (screen 3) directly on the job's **unified spool**
-     view: the `sysmsg` header, `stdout`, `stderr`, then the `sysmsg` footer,
-     same as `ges job <job-number>` (§7).
+     view: the `sysmsg` header, `stdout`, `stderr`, then the `sysmsg` footer.
    - `Delete` — purge the selected job (deletes its spool directory, same as
      `ges purge`), then refreshes the list.
    - `q` / `Ctrl-C` — quit.

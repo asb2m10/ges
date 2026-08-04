@@ -19,7 +19,7 @@ func NewWorkspace() (*Workspace, error) {
 		return nil, err
 	}
 	w := &Workspace{Root: filepath.Join(home, ".local", "ges")}
-	for _, dir := range []string{w.Root, w.EntryDir(), w.JobsDir()} {
+	for _, dir := range []string{w.Root, w.EntryDir(), w.JobsDir(), w.InlineDir()} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
@@ -30,6 +30,9 @@ func NewWorkspace() (*Workspace, error) {
 func (w *Workspace) EntryDir() string    { return filepath.Join(w.Root, "entry") }
 func (w *Workspace) JobsDir() string     { return filepath.Join(w.Root, "jobs") }
 func (w *Workspace) CounterFile() string { return filepath.Join(w.Root, "jobcounter") }
+
+// InlineDir holds the generated shell scripts backing "ges --inline" entries.
+func (w *Workspace) InlineDir() string { return filepath.Join(w.Root, "inline") }
 
 // EntryLink returns the symlink path for a registered entry.
 func (w *Workspace) EntryLink(name string) string {

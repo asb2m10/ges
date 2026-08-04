@@ -263,7 +263,7 @@ func (m *tuiModel) loadFile() tea.Cmd {
 }
 
 // loadSpool reads the job's unified spool (sysmsg header, stdout, stderr,
-// sysmsg footer, in that order, like `ges job <n>`) for the pager.
+// sysmsg footer, in that order) for the pager.
 func (m *tuiModel) loadSpool() tea.Cmd {
 	return func() tea.Msg {
 		var buf bytes.Buffer
