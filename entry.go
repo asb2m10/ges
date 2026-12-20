@@ -122,7 +122,7 @@ func splitDirective(line string) (key, value string) {
 	return strings.TrimSpace(key), strings.TrimSpace(value)
 }
 
-// registerEntry records an entry under ~/.local/ges/entry. Without directives
+// registerEntry records an entry under <data-dir>/entry. Without directives
 // the entry is a plain symlink to the target. With directives the entry becomes
 // a directory holding the original symlink plus a "spec" file describing the
 // entry and its configuration.

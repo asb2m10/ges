@@ -12,7 +12,9 @@ as detached, spooled jobs — a small JES2-like job manager. See
 
 - **`docs/spec.md`** is the source of truth for behavior. Keep it in sync with code.
 - `README.md` is the original brief; `docs/spec.md` supersedes it (and fixes
-  its `~/.local/entry` typo → entries live under `~/.local/ges/entry/`).
+  its `~/.local/entry` typo → entries live under the XDG data dir, `<data-dir>/entry/` where
+`<data-dir>` is `$XDG_DATA_HOME/ges` or `~/.local/share/ges`; jobs and the job
+counter live under `$XDG_STATE_HOME/ges` or `~/.local/state/ges`).
 
 ## Code map
 

@@ -85,10 +85,12 @@ Running `ges` with no arguments opens a terminal UI for browsing jobs:
 
 ## Where things live
 
-Everything `ges` manages is kept under `~/.local/ges/`:
+Everything `ges` manages is kept under the XDG data and state directories
+(`$XDG_DATA_HOME/ges` or `~/.local/share/ges`, and `$XDG_STATE_HOME/ges` or
+`~/.local/state/ges`):
 
-- `~/.local/ges/entry/` — registered entries (symlinks to your scripts).
-- `~/.local/ges/jobs/<job-number>-<entry>/` — spooled `stdout`/`stderr` and
+- `<data-dir>/entry/` — registered entries (symlinks to your scripts).
+- `<state-dir>/jobs/<job-number>-<entry>/` — spooled `stdout`/`stderr` and
   metadata for each job.
 
 By default a job's `stdout` and `stderr` are combined into a single file;

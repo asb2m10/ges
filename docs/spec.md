@@ -22,7 +22,7 @@ later. Each submitted executable/script is remembered as a reusable **entry**.
 ## 3. Job numbering
 
 - Job numbers are assigned from a persistent counter stored in
-  `~/.local/ges/jobcounter`.
+  `<state-dir>/jobcounter` (see §4).
 - The counter is a hexadecimal value that ranges from `0x000000` to `0xFFFFFF`
   (24-bit, ~16.7M values).
 - The counter is **incremented each time a job is started**.
@@ -35,27 +35,36 @@ later. Each submitted executable/script is remembered as a reusable **entry**.
 
 ## 4. Filesystem layout
 
-The workspace root is `~/.local/ges/`.
+ges follows the XDG Base Directory specification, splitting its files into a
+**data** directory and a **state** directory:
+
+- Data dir: `$XDG_DATA_HOME/ges`, or `~/.local/share/ges` if `XDG_DATA_HOME`
+  is unset or empty. Holds entries and generated inline scripts.
+- State dir: `$XDG_STATE_HOME/ges`, or `~/.local/state/ges` if
+  `XDG_STATE_HOME` is unset or empty. Holds job spools and the job counter.
 
 ```
-~/.local/ges/
-├── jobcounter                       # persistent job number counter (hex)
-├── entry/                           # registered entries
-│   ├── <entry-name>                 # plain entry: symlink -> real executable
-│   └── <entry-name>/                # configured entry: a directory containing
-│       ├── <original-name>          #   the original symlink -> real executable
-│       └── spec                     #   entry + configuration metadata
-├── inline/                          # generated scripts backing `ges --inline`
-│   └── inline-<unix-nanoseconds>    #   "#!/bin/sh" wrapper for the given command
+<data-dir>/                        # $XDG_DATA_HOME/ges or ~/.local/share/ges
+├── entry/                         # registered entries
+│   ├── <entry-name>               # plain entry: symlink -> real executable
+│   └── <entry-name>/              # configured entry: a directory containing
+│       ├── <original-name>        #   the original symlink -> real executable
+│       └── spec                   #   entry + configuration metadata
+└── inline/                        # generated scripts backing `ges --inline`
+    └── inline-<unix-nanoseconds>  #   "#!/bin/sh" wrapper for the given command
+
+<state-dir>/                       # $XDG_STATE_HOME/ges or ~/.local/state/ges
+├── jobcounter                     # persistent job number counter (hex)
 └── jobs/
-    └── <job-number>-<entry-name>/   # spool directory for one job
-        ├── spec                     # job metadata (see §6)
-        ├── sysmsg                   # start + end-of-job messages (see §6.1)
-        ├── stdout                   # captured standard output
-        └── stderr                   # captured standard error
+    └── <job-number>-<entry-name>/ # spool directory for one job
+        ├── spec                   # job metadata (see §6)
+        ├── sysmsg                 # start + end-of-job messages (see §6.1)
+        ├── stdout                 # captured standard output
+        └── stderr                 # captured standard error
 ```
 
-- `~/.local/ges/` (and its subdirectories) is created on demand if missing.
+- The data and state directories (and their subdirectories) are created on
+  demand if missing.
 - `<job-number>` in the directory name is the 6-digit hex job number.
 - `<entry-name>` is the base name of the submitted executable/script.
 
@@ -63,7 +72,7 @@ The workspace root is `~/.local/ges/`.
 
 - When a job is submitted with `ges submit ./<executable>`, `ges` **registers an
   entry** named after the base name of the executable/script.
-- The entry is stored in `~/.local/ges/entry/<entry-name>` as a **symbolic link**
+- The entry is stored in `<data-dir>/entry/<entry-name>` as a **symbolic link**
   to the real (absolute) path of the executable/script.
 - Once an entry exists, the same program can be submitted again **by name**,
   without the leading `./` and without any path:
@@ -93,7 +102,7 @@ The workspace root is `~/.local/ges/`.
 Additional directives are stored in the entry `spec` for future use.
 
 **Configured entries become directories.** When a configuration block is
-present, `~/.local/ges/entry/<entry-name>` is created as a **directory** rather
+present, `<data-dir>/entry/<entry-name>` is created as a **directory** rather
 than a plain symlink. It contains:
 
 - the **original symbolic link** (named after the real executable) pointing to
@@ -118,7 +127,7 @@ sets `DD_MYFILE_EXAMPLE` to that file's full path before the script runs.
 ## 6. Job spec file
 
 At **job creation time**, `ges` writes a `spec` file into the job's spool
-directory: `~/.local/ges/jobs/<job-number>-<entry>/spec`.
+directory: `<state-dir>/jobs/<job-number>-<entry>/spec`.
 
 The `spec` file records, at job creation time:
 
@@ -189,9 +198,9 @@ between them for the unified spool view).
 - Launches the interactive TUI job browser (§7.1).
 
 ### `ges submit [--use-stdout-stderr] [--entry-name <name>] ./<executable/script>` (or `ges submit <entry-name>`)
-- Registers the entry (if new) as a symlink under `~/.local/ges/entry/`.
+- Registers the entry (if new) as a symlink under `<data-dir>/entry/`.
 - Assigns the next job number from `jobcounter` (incrementing/wrapping it).
-- Creates the job spool directory `~/.local/ges/jobs/<job-number>-<entry>/`.
+- Creates the job spool directory `<state-dir>/jobs/<job-number>-<entry>/`.
 - Spawns the executable **detached from the terminal session** so it survives
   the shell exiting.
 - Redirects the job's output to files in the spool directory:
@@ -209,7 +218,7 @@ between them for the unified spool view).
 
 ### `ges --inline [--use-stdout-stderr] [--entry-name <name>] "<shell command>"`
 - Writes `<shell command>` into a generated `#!/bin/sh` script under
-  `~/.local/ges/inline/`, named `inline-<unix-nanoseconds>` by default, or
+  `<data-dir>/inline/`, named `inline-<unix-nanoseconds>` by default, or
   `<name>` when **`--entry-name`** is given (same validation as `ges submit`
   above) — giving the entry a readable name instead of the generated one.
 - Submits that script exactly as `ges submit ./<script>` would (§ above):
@@ -290,7 +299,7 @@ Three nested screens, built on `charmbracelet/bubbletea` + `bubbles` +
   session (no controlling terminal; survive shell/session exit).
 - **Persistence**: job numbers, entries, and spooled output persist across
   invocations of `ges` and across reboots.
-- **Idempotent workspace**: any required directory under `~/.local/ges/` is
+- **Idempotent workspace**: any required directory under the data/state dirs is
   created if it does not exist.
 - **Display format**: every job number shown to the user is 6-digit lowercase
   hexadecimal.
