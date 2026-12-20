@@ -38,13 +38,13 @@ var helpStyle = lipgloss.NewStyle().Faint(true).Padding(0, 1)
 type jobItem struct{ job *Job }
 
 func (i jobItem) Title() string {
-	status, rc := "done", "-"
-	if i.job.Running() {
-		status = fmt.Sprintf("running (pid %d)", i.job.PID)
-	} else if code, ok := i.job.ExitCode(); ok {
-		rc = fmt.Sprint(code)
+	rc := "RUNNING"
+	if code, ok := i.job.ExitCode(); ok {
+		rc = fmt.Sprintf("rc=%d", code)
+	} else if !i.job.Running() {
+		rc = "-" // dead but never recorded an exit code
 	}
-	return fmt.Sprintf("%s  %-20s  %-16s  rc=%s", formatJobNumber(i.job.Number), i.job.Entry, status, rc)
+	return fmt.Sprintf("%s  %-10s  %s", formatJobNumber(i.job.Number), rc, i.job.Entry)
 }
 func (i jobItem) Description() string { return i.job.Dir }
 func (i jobItem) FilterValue() string { return i.job.Entry }
@@ -73,7 +73,11 @@ type tuiModel struct {
 }
 
 func newTuiModel(w *Workspace) *tuiModel {
-	jl := list.New(nil, list.NewDefaultDelegate(), 0, 0)
+	jobDelegate := list.NewDefaultDelegate()
+	jobDelegate.ShowDescription = false
+	jobDelegate.SetHeight(1)
+	jobDelegate.SetSpacing(0)
+	jl := list.New(nil, jobDelegate, 0, 0)
 	jl.Title = "ges jobs"
 
 	fileDelegate := list.NewDefaultDelegate()
@@ -108,6 +112,20 @@ func (m *tuiModel) loadJobs() tea.Cmd {
 type jobsLoadedMsg struct{ items []list.Item }
 type errMsg struct{ err error }
 
+// jobIndexByDir returns the index of the job whose spool directory matches
+// dir, or -1 if absent.
+func jobIndexByDir(items []list.Item, dir string) int {
+	if dir == "" {
+		return -1
+	}
+	for i, it := range items {
+		if j, ok := it.(jobItem); ok && j.job.Dir == dir {
+			return i
+		}
+	}
+	return -1
+}
+
 func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case errMsg:
@@ -115,7 +133,19 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case jobsLoadedMsg:
+		// Preserve the cursor on the same job across a refresh, so that
+		// re-entering the job list after a reload doesn't jump to the top.
+		prev := m.jobList.Index()
+		var keep string
+		if it, ok := m.jobList.SelectedItem().(jobItem); ok {
+			keep = it.job.Dir
+		}
 		m.jobList.SetItems(msg.items)
+		if idx := jobIndexByDir(msg.items, keep); idx >= 0 {
+			m.jobList.Select(idx)
+		} else if prev < len(msg.items) {
+			m.jobList.Select(prev)
+		}
 		return m, nil
 
 	case jobPurgedMsg:
@@ -160,13 +190,13 @@ func (m *tuiModel) updateJobs(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
-	case "enter":
+	case "f":
 		if it, ok := m.jobList.SelectedItem().(jobItem); ok {
 			m.curJob = it.job
 			return m, m.loadFiles()
 		}
 		return m, nil
-	case "s":
+	case "s", "enter":
 		if it, ok := m.jobList.SelectedItem().(jobItem); ok {
 			m.curJob = it.job
 			m.curFileName = "spool"
@@ -237,7 +267,8 @@ func (m *tuiModel) updateFiles(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc", "backspace":
 		m.screen = screenJobs
-		return m, nil
+		// Reload from disk so statuses changed while browsing show up.
+		return m, m.loadJobs()
 	case "enter":
 		if it, ok := m.fileList.SelectedItem().(fileItem); ok {
 			m.curFileName = it.name
@@ -282,6 +313,10 @@ func (m *tuiModel) updatePager(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc", "backspace":
 		m.screen = m.pagerReturn
+		if m.pagerReturn == screenJobs {
+			// Reload from disk so statuses changed while viewing show up.
+			return m, m.loadJobs()
+		}
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -314,7 +349,7 @@ func (m *tuiModel) View() string {
 	switch m.screen {
 	case screenJobs:
 		body = m.jobList.View()
-		help = "enter: browse files  s: view spool  del: purge  q: quit"
+		help = "enter: view spool  f: browse files  del: purge  q: quit"
 	case screenFiles:
 		body = m.fileList.View()
 		help = fmt.Sprintf("job %s  enter: view file  esc: back  q: quit", formatJobNumber(m.curJob.Number))

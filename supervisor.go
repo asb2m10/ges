@@ -133,13 +133,14 @@ func parseJobDir(dir string) (uint32, string, error) {
 func writeJobStartMessage(dir string, num uint32, entry string, start time.Time, path string) (int, error) {
 	var buf bytes.Buffer
 
-	fig := figure.NewFigure(strings.ToUpper(fmt.Sprintf("Job %d", num)), "alligator2", false)
-	fig2 := figure.NewFigure(strings.ToUpper(entry), "alligator2", false)
+	// bannerFont is the figlet font used for the sysmsg banner block.
+	const bannerFont = "banner4"
+	fig := figure.NewFigure(strings.ToUpper(fmt.Sprintf("Job %d", num)), bannerFont, false)
+	fig2 := figure.NewFigure(strings.ToUpper(entry), bannerFont, false)
 
-	buf.WriteString(fig.String())
-	buf.WriteString(fig2.String())
-	fmt.Fprintf(&buf, "Started: %s\n", start.Local().Format("2006-01-02 15:04:05 MST"))
-	fmt.Fprintf(&buf, "Command: %s\n", path)
+	buf.WriteString(centerFigures(fig.String(), fig2.String()))
+	fmt.Fprintf(&buf, "\nStarted: %s\n", start.Local().Format("2006-01-02 15:04:05 MST"))
+	fmt.Fprintf(&buf, "Command: %s\n\n", path)
 	buf.WriteString(strings.Repeat("-", 72) + "\n")
 
 	f, err := os.Create(filepath.Join(dir, "sysmsg"))
@@ -151,6 +152,54 @@ func writeJobStartMessage(dir string, num uint32, entry string, start time.Time,
 		return 0, err
 	}
 	return strings.Count(buf.String(), "\n"), nil
+}
+
+// centerFigures stacks two ASCII-art blocks, centering each line of the
+// narrower block within the width of the wider one so the job-number banner
+// and the entry-name banner share a common centered alignment.
+func centerFigures(a, b string) string {
+	la := splitLines(a)
+	lb := splitLines(b)
+	width := 0
+	for _, lines := range [][]string{la, lb} {
+		for _, l := range lines {
+			if w := displayWidth(l); w > width {
+				width = w
+			}
+		}
+	}
+	center := func(lines []string) []string {
+		out := make([]string, len(lines))
+		for i, l := range lines {
+			pad := width - displayWidth(l)
+			left := pad / 2
+			out[i] = strings.Repeat(" ", left) + l + strings.Repeat(" ", pad-left)
+		}
+		return out
+	}
+	var buf bytes.Buffer
+	for _, l := range center(la) {
+		buf.WriteString(l)
+		buf.WriteByte('\n')
+	}
+	for _, l := range center(lb) {
+		buf.WriteString(l)
+		buf.WriteByte('\n')
+	}
+	return buf.String()
+}
+
+// splitLines splits a figure rendering into lines, dropping a trailing
+// empty line so the block ends with exactly one newline once re-joined.
+func splitLines(s string) []string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	return lines
+}
+
+// displayWidth returns the rune count of s, which is adequate for the
+// printable ASCII produced by figlet banners.
+func displayWidth(s string) int {
+	return len([]rune(s))
 }
 
 // writeJobEndMessage appends the end-of-job footer to sysmsg: a
@@ -165,7 +214,7 @@ func writeJobEndMessage(dir string, runtime, cpuUser, cpuSys time.Duration, exit
 	defer f.Close()
 
 	fmt.Fprintln(f, strings.Repeat("-", 72))
-	fmt.Fprintf(f, "Finished: %s\n", time.Now().Local().Format("2006-01-02 15:04:05 MST"))
+	fmt.Fprintf(f, "\nFinished: %s\n", time.Now().Local().Format("2006-01-02 15:04:05 MST"))
 	fmt.Fprintf(f, "Runtime:  %s\n", runtime)
 	fmt.Fprintf(f, "CPU time: %s user, %s sys\n", cpuUser, cpuSys)
 	fmt.Fprintf(f, "Exit code: %d\n", exitCode)
